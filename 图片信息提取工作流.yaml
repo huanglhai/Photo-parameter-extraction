@@ -1,0 +1,238 @@
+app:
+  mode: workflow
+  name: 图片信息提取工具
+  description: 提取图片的EXIF信息，包括拍摄时间和GPS位置
+  icon: 🖼️
+  icon_background: "#FFEAD5"
+
+workflow:
+  graph:
+    nodes:
+      - id: start
+        type: start
+        position:
+          x: 100
+          y: 200
+        data:
+          title: 开始
+          type: start
+          variables:
+            - variable: image
+              label: 图片文件
+              type: file
+              required: true
+              max_length: 48
+              options: []
+
+      - id: code
+        type: code
+        position:
+          x: 400
+          y: 200
+        data:
+          title: 图片信息提取
+          type: code
+          code_language: python3
+          code: |
+            import base64
+            import requests
+            import json
+
+            def main(args):
+                try:
+                    # 获取图片文件
+                    image_var = args.get('image')
+                    
+                    if not image_var:
+                        return {
+                            'result': {
+                                'success': False,
+                                'error': 'NO_IMAGE',
+                                'message': '未检测到图片文件'
+                            }
+                        }
+                    
+                    # 处理不同的图片变量结构
+                    base64_data = None
+                    filename = 'image.jpg'
+                    mime_type = 'image/jpeg'
+                    
+                    # 方法1：如果是文件对象
+                    if hasattr(image_var, 'read'):
+                        image_data = image_var.read()
+                        filename = getattr(image_var, 'name', 'image.jpg')
+                        mime_type = getattr(image_var, 'mime_type', 'image/jpeg')
+                        base64_data = base64.b64encode(image_data).decode('utf-8')
+                    
+                    # 方法2：如果是字典结构
+                    elif isinstance(image_var, dict):
+                        # 尝试获取数据
+                        for key in ['data', 'content', 'blob', 'file_data', 'binary']:
+                            if key in image_var:
+                                base64_data = image_var[key]
+                                break
+                        
+                        # 尝试获取文件名
+                        for key in ['name', 'filename', 'title']:
+                            if key in image_var:
+                                filename = image_var[key]
+                                break
+                        
+                        # 尝试获取MIME类型
+                        for key in ['mime_type', 'type', 'content_type']:
+                            if key in image_var:
+                                mime_type = image_var[key]
+                                break
+                        
+                        # 如果是URL，下载图片
+                        if not base64_data and 'url' in image_var:
+                            response = requests.get(image_var['url'], timeout=30)
+                            if response.status_code == 200:
+                                image_data = response.content
+                                base64_data = base64.b64encode(image_data).decode('utf-8')
+                            else:
+                                return {
+                                    'result': {
+                                        'success': False,
+                                        'error': 'DOWNLOAD_FAILED',
+                                        'message': f'下载图片失败: HTTP {response.status_code}'
+                                    }
+                                }
+                    
+                    # 方法3：直接使用字符串
+                    else:
+                        base64_data = str(image_var)
+                    
+                    if not base64_data:
+                        return {
+                            'result': {
+                                'success': False,
+                                'error': 'NO_DATA',
+                                'message': '无法获取图片数据'
+                            }
+                        }
+                    
+                    # 准备请求数据
+                    request_data = {
+                        "pic": {
+                            "type": "image",
+                            "data": base64_data,
+                            "filename": filename,
+                            "mime_type": mime_type
+                        }
+                    }
+                    
+                    # 调用云端API
+                    api_url = "http://60.205.165.40:5000/extract"
+                    headers = {
+                        "Content-Type": "application/json"
+                    }
+                    
+                    response = requests.post(
+                        api_url,
+                        json=request_data,
+                        headers=headers,
+                        timeout=30
+                    )
+                    
+                    # 处理响应
+                    if response.status_code == 200:
+                        try:
+                            api_result = response.json()
+                            return {
+                                'result': {
+                                    'success': True,
+                                    'data': api_result,
+                                    'message': '图片信息提取成功'
+                                }
+                            }
+                        except json.JSONDecodeError:
+                            return {
+                                'result': {
+                                    'success': False,
+                                    'error': 'INVALID_RESPONSE',
+                                    'message': f'API响应格式错误: {response.text[:200]}'
+                                }
+                            }
+                    else:
+                        return {
+                            'result': {
+                                'success': False,
+                                'error': 'API_ERROR',
+                                'message': f'API调用失败: HTTP {response.status_code} - {response.text[:200]}'
+                            }
+                        }
+                        
+                except requests.exceptions.Timeout:
+                    return {
+                        'result': {
+                            'success': False,
+                            'error': 'TIMEOUT',
+                            'message': 'API调用超时，请稍后重试'
+                        }
+                    }
+                except requests.exceptions.ConnectionError:
+                    return {
+                        'result': {
+                            'success': False,
+                            'error': 'CONNECTION_ERROR',
+                            'message': '无法连接到API服务器，请检查网络连接'
+                        }
+                    }
+                except Exception as e:
+                    return {
+                        'result': {
+                            'success': False,
+                            'error': 'PROCESSING_ERROR',
+                            'message': f'处理过程中发生错误: {str(e)}'
+                        }
+                    }
+
+            main = main
+          inputs:
+            - variable: image
+              value_selector:
+                - start
+                - image
+          outputs:
+            - variable: result
+              type: object
+
+      - id: end
+        type: end
+        position:
+          x: 700
+          y: 200
+        data:
+          title: 结束
+          type: end
+          outputs:
+            - value_selector:
+                - code
+                - result
+              type: object
+
+    edges:
+      - id: start-code
+        source: start
+        target: code
+      - id: code-end
+        source: code
+        target: end
+
+  features:
+    opening_statement: 请上传一张图片，我将为您提取拍摄时间和GPS位置信息。
+    suggested_questions:
+      - 这张照片是什么时候拍摄的？
+      - 这张照片在哪里拍摄的？
+      - 这张照片是用什么相机拍摄的？
+    speech_to_text:
+      enabled: false
+    text_to_speech:
+      enabled: false
+    citation:
+      enabled: false
+
+export_time: "2024-12-05T03:41:00Z"
+version: "1.0.0"
+dify_version: "1.10.0"

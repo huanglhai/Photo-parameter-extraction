@@ -1,0 +1,129 @@
+{
+  "name": "图片信息提取工作流",
+  "description": "使用图片信息提取API分析上传的图片",
+  "version": "1.0.0",
+  "nodes": [
+    {
+      "id": "start",
+      "type": "start",
+      "position": {"x": 100, "y": 100},
+      "data": {
+        "title": "开始",
+        "variables": [
+          {
+            "name": "image_file",
+            "type": "file",
+            "required": true,
+            "description": "要分析的图片文件"
+          }
+        ]
+      }
+    },
+    {
+      "id": "http_request",
+      "type": "http-request",
+      "position": {"x": 300, "y": 100},
+      "data": {
+        "title": "图片信息提取",
+        "method": "POST",
+        "url": "http://your-server-ip:5000/extract",
+        "headers": {
+          "Content-Type": "multipart/form-data"
+        },
+        "body": {
+          "type": "form-data",
+          "data": [
+            {
+              "key": "image",
+              "type": "file",
+              "value": "{{start.image_file}}"
+            }
+          ]
+        },
+        "timeout": 30
+      }
+    },
+    {
+      "id": "condition_check",
+      "type": "if-else",
+      "position": {"x": 500, "y": 100},
+      "data": {
+        "title": "检查提取结果",
+        "conditions": [
+          {
+            "variable": "{{http_request.body.success}}",
+            "operator": "equals",
+            "value": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "success_handler",
+      "type": "template-transform",
+      "position": {"x": 700, "y": 50},
+      "data": {
+        "title": "成功处理",
+        "template": "## 📸 图片信息提取结果\n\n### 📋 基础信息\n- **文件名**: {{http_request.body.data.filename}}\n- **文件大小**: {{http_request.body.data.file_size}} 字节\n- **拍摄时间**: {{http_request.body.data.capture_time}}\n\n### 🗺️ GPS位置信息\n{% if http_request.body.data.gps_info.latitude %}\n- **纬度**: {{http_request.body.data.gps_info.latitude}}°\n- **经度**: {{http_request.body.data.gps_info.longitude}}°\n{% if http_request.body.data.gps_info.altitude %}\n- **海拔**: {{http_request.body.data.gps_info.altitude}}米\n{% endif %}\n{% if http_request.body.data.gps_info.location %}\n- **位置**: {{http_request.body.data.gps_info.location}}\n{% endif %}\n{% else %}\n- **GPS信息**: 无\n{% endif %}\n\n### 📷 相机信息\n{% if http_request.body.data.camera_info.make %}\n- **品牌**: {{http_request.body.data.camera_info.make}}\n- **型号**: {{http_request.body.data.camera_info.model}}\n{% if http_request.body.data.camera_info.software %}\n- **软件**: {{http_request.body.data.camera_info.software}}\n{% endif %}\n{% if http_request.body.data.camera_info.iso %}\n- **ISO**: {{http_request.body.data.camera_info.iso}}\n{% endif %}\n{% if http_request.body.data.camera_info.f_number %}\n- **光圈**: f/{{http_request.body.data.camera_info.f_number}}\n{% endif %}\n{% if http_request.body.data.camera_info.exposure_time %}\n- **曝光时间**: {{http_request.body.data.camera_info.exposure_time}}秒\n{% endif %}\n{% if http_request.body.data.camera_info.focal_length %}\n- **焦距**: {{http_request.body.data.camera_info.focal_length}}mm\n{% endif %}\n{% else %}\n- **相机信息**: 无\n{% endif %}\n\n### 📐 图片规格\n- **尺寸**: {{http_request.body.data.dimensions.width}} × {{http_request.body.data.dimensions.height}} 像素\n- **格式**: {{http_request.body.data.dimensions.format}}\n- **颜色模式**: {{http_request.body.data.dimensions.mode}}\n\n### ⏰ 处理信息\n- **处理时间**: {{http_request.body.timestamp}}\n- **API版本**: v1.0.0"
+      }
+    },
+    {
+      "id": "error_handler",
+      "type": "template-transform",
+      "position": {"x": 700, "y": 200},
+      "data": {
+        "title": "错误处理",
+        "template": "## ❌ 图片信息提取失败\n\n### 错误信息\n- **错误代码**: {{http_request.body.error}}\n- **错误消息**: {{http_request.body.message}}\n- **处理时间**: {{http_request.body.timestamp}}\n\n### 可能的解决方案\n1. 检查上传的文件是否为有效的图片格式\n2. 确认文件大小不超过50MB限制\n3. 尝试重新上传文件\n4. 如果问题持续，请联系技术支持\n\n### 支持的图片格式\n- JPG/JPEG\n- PNG\n- TIFF/TIF\n- BMP\n- GIF\n- WebP\n- RAW格式 (CR2, NEF, ARW, DNG)"
+      }
+    },
+    {
+      "id": "end",
+      "type": "end",
+      "position": {"x": 900, "y": 100},
+      "data": {
+        "title": "结束",
+        "outputs": [
+          {
+            "name": "result",
+            "type": "text",
+            "value": "{{condition_check.true ? success_handler.result : error_handler.result}}"
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "start_to_http",
+      "source": "start",
+      "target": "http_request"
+    },
+    {
+      "id": "http_to_condition",
+      "source": "http_request",
+      "target": "condition_check"
+    },
+    {
+      "id": "condition_to_success",
+      "source": "condition_check",
+      "target": "success_handler",
+      "sourceHandle": "true"
+    },
+    {
+      "id": "condition_to_error",
+      "source": "condition_check",
+      "target": "error_handler",
+      "sourceHandle": "false"
+    },
+    {
+      "id": "success_to_end",
+      "source": "success_handler",
+      "target": "end"
+    },
+    {
+      "id": "error_to_end",
+      "source": "error_handler",
+      "target": "end"
+    }
+  ]
+}
